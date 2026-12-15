@@ -2,6 +2,7 @@ using Microsoft.Extensions.Logging;
 using Newtonsoft.Json;
 using NServiceBus;
 using SFA.DAS.ApprenticeCommitments.Jobs.Api;
+using SFA.DAS.ApprenticeFeedback.Jobs.Exceptions;
 using SFA.DAS.ApprenticeFeedback.Jobs.Infrastructure.Api.Requests;
 using SFA.DAS.AssessorService.Messages.Events;
 using System;
@@ -24,27 +25,56 @@ namespace SFA.DAS.ApprenticeFeedback.Jobs.Handlers.AssessorHandlers
 
         public async Task Handle(OutcomeRecordedEvent message, IMessageHandlerContext context)
         {
+            var attempt = context.MessageHeaders.TryGetValue("NServiceBus.Retries", out var retries)
+                && int.TryParse(retries, out var delayedRetries)
+                    ? delayedRetries + 1
+                    : 1;
+
+            _logger.LogInformation(
+                "Handling OutcomeRecordedEvent {JsonMessage} with message ID {MessageId}, " +
+                "apprenticeship {ApprenticeshipId}, certificate {CertificateId}, attempt {Attempt}",
+                JsonConvert.SerializeObject(message),
+                context.MessageId,
+                message.ApprenticeshipId,
+                message.CertificateId,
+                attempt);
+
+            if (message.Outcome != OutcomeType.Pass)
+            {
+                _logger.LogInformation(
+                    "OutcomeRecordedEvent for apprenticeship {ApprenticeshipId} ignored as outcome is {Outcome}",
+                    message.ApprenticeshipId,
+                    message.Outcome);
+                return;
+            }
+
             try
             {
-                var jsonMessage = JsonConvert.SerializeObject(message);
-                _logger.LogInformation("Handling OutcomeRecordedEvent {JsonMessage}", jsonMessage);
-
-                if (message.Outcome != OutcomeType.Pass)
-                {
-                    _logger.LogInformation("OutcomeRecordedEvent for apprenticeship {ApprenticeshipId} ignored as outcome is {Outcome}", message.ApprenticeshipId, message.Outcome);
-                    return;
-                }
-
-                await _apprenticeFeedbackApi.CreateOutcomeFeedbackTransaction(new CreateOutcomeFeedbackTransactionRequest
-                {
-                    ApprenticeshipId = message.ApprenticeshipId
-                });
+                await _apprenticeFeedbackApi.CreateOutcomeFeedbackTransaction(
+                    new CreateOutcomeFeedbackTransactionRequest
+                    {
+                        ApprenticeshipId = message.ApprenticeshipId
+                    });
             }
-            catch (Exception ex)
+            catch (Exception ex) when (!context.CancellationToken.IsCancellationRequested)
             {
-                _logger.LogError(ex, "Unable to handle OutcomeRecordedEvent.");
-                throw;
+                _logger.LogError(
+                    ex,
+                    "Unable to handle OutcomeRecordedEvent {MessageId} for apprenticeship " +
+                    "{ApprenticeshipId}, certificate {CertificateId}, attempt {Attempt}",
+                    context.MessageId,
+                    message.ApprenticeshipId,
+                    message.CertificateId,
+                    attempt);
+
+                throw new OutcomeRecordedApiException(ex);
             }
+
+            _logger.LogInformation(
+                "Completed OutcomeRecordedEvent {MessageId} for apprenticeship {ApprenticeshipId} on attempt {Attempt}",
+                context.MessageId,
+                message.ApprenticeshipId,
+                attempt);
         }
     }
 }
