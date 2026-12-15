@@ -31,6 +31,10 @@ namespace SFA.DAS.ApprenticeFeedback.Jobs.Extensions
 
                 endpointConfiguration.AdvancedConfiguration.SendFailedMessagesTo($"{EndpointName}-error");
 
+                endpointConfiguration.AdvancedConfiguration
+                    .Recoverability()
+                    .CustomPolicy(OutcomeRecordedRecoverabilityPolicy.Decide);
+
                 endpointConfiguration.AdvancedConfiguration.Conventions()
                     .DefiningMessagesAs(IsMessage)
                     .DefiningEventsAs(IsEvent)

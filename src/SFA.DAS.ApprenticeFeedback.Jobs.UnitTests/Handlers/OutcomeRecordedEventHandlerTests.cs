@@ -3,6 +3,7 @@ using Moq;
 using NServiceBus.Testing;
 using NUnit.Framework;
 using SFA.DAS.ApprenticeCommitments.Jobs.Api;
+using SFA.DAS.ApprenticeFeedback.Jobs.Exceptions;
 using SFA.DAS.ApprenticeFeedback.Jobs.Handlers.AssessorHandlers;
 using SFA.DAS.ApprenticeFeedback.Jobs.Infrastructure.Api.Requests;
 using SFA.DAS.AssessorService.Messages.Events;
@@ -17,7 +18,7 @@ namespace SFA.DAS.ApprenticeFeedback.Jobs.UnitTests.Handlers
         private Mock<IApprenticeFeedbackApi> _apprenticeFeedbackApi;
         private Mock<ILogger<OutcomeRecordedEventHandler>> _logger;
         private TestableMessageHandlerContext _messageHandlerContext;
-        private OutcomeRecordedEventHandler _handler;
+        private OutcomeRecordedEventHandler _sut;
 
         [SetUp]
         public void SetUp()
@@ -25,7 +26,7 @@ namespace SFA.DAS.ApprenticeFeedback.Jobs.UnitTests.Handlers
             _apprenticeFeedbackApi = new Mock<IApprenticeFeedbackApi>();
             _logger = new Mock<ILogger<OutcomeRecordedEventHandler>>();
             _messageHandlerContext = new TestableMessageHandlerContext();
-            _handler = new OutcomeRecordedEventHandler(_apprenticeFeedbackApi.Object, _logger.Object);
+            _sut = new OutcomeRecordedEventHandler(_apprenticeFeedbackApi.Object, _logger.Object);
         }
 
         private static OutcomeRecordedEvent CreateEvent(OutcomeType outcome) => new OutcomeRecordedEvent
@@ -42,7 +43,7 @@ namespace SFA.DAS.ApprenticeFeedback.Jobs.UnitTests.Handlers
         {
             var message = CreateEvent(OutcomeType.Pass);
 
-            await _handler.Handle(message, _messageHandlerContext);
+            await _sut.Handle(message, _messageHandlerContext);
 
             _apprenticeFeedbackApi.Verify(api => api.CreateOutcomeFeedbackTransaction(
                 It.Is<CreateOutcomeFeedbackTransactionRequest>(r =>
@@ -53,19 +54,29 @@ namespace SFA.DAS.ApprenticeFeedback.Jobs.UnitTests.Handlers
         [Test]
         public async Task Handle_ShouldNotCallApi_WhenOutcomeIsFail()
         {
-            await _handler.Handle(CreateEvent(OutcomeType.Fail), _messageHandlerContext);
+            await _sut.Handle(CreateEvent(OutcomeType.Fail), _messageHandlerContext);
 
             _apprenticeFeedbackApi.Verify(api => api.CreateOutcomeFeedbackTransaction(It.IsAny<CreateOutcomeFeedbackTransactionRequest>()), Times.Never);
         }
 
         [Test]
-        public void Handle_ShouldRethrow_WhenApiFails()
+        public void Handle_WhenApiFails_WrapsTheOriginalException()
         {
-            _apprenticeFeedbackApi.Setup(api => api.CreateOutcomeFeedbackTransaction(It.IsAny<CreateOutcomeFeedbackTransactionRequest>()))
-                .Throws(new InvalidOperationException("boom"));
+            // Arrange
+            var message = CreateEvent(OutcomeType.Pass);
+            var apiException = new TimeoutException("The outcome API timed out.");
 
+            _apprenticeFeedbackApi
+                .Setup(api => api.CreateOutcomeFeedbackTransaction(
+                    It.IsAny<CreateOutcomeFeedbackTransactionRequest>()))
+                .Returns(Task.FromException(apiException));
 
-            Assert.ThrowsAsync<InvalidOperationException>(() => _handler.Handle(CreateEvent(OutcomeType.Pass), _messageHandlerContext));
+            // Act
+            var exception = Assert.ThrowsAsync<OutcomeRecordedApiException>(
+                () => _sut.Handle(message, _messageHandlerContext));
+
+            // Assert
+            Assert.That(exception.InnerException, Is.SameAs(apiException));
         }
     }
 }
