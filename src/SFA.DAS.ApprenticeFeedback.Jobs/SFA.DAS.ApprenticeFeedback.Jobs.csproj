@@ -25,7 +25,8 @@
 	<PackageReference Include="RestEase.HttpClientFactory" Version="1.6.4" />
     <PackageReference Include="SFA.DAS.ApprenticeCommitments.Messages" Version="0.1.118" />
     <PackageReference Include="SFA.DAS.ApprenticeFeedback.Messages" Version="0.1.61" />
-    <PackageReference Include="SFA.DAS.Configuration.AzureTableStorage" Version="17.1.165" />
+	<PackageReference Include="SFA.DAS.AssessorService.Messages" Version="0.1.305-prerelease-9" />
+	<PackageReference Include="SFA.DAS.Configuration.AzureTableStorage" Version="17.1.165" />
     <PackageReference Include="SFA.DAS.Http" Version="3.2.69" />
   </ItemGroup>
   <ItemGroup>
